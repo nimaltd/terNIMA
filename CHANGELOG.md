@@ -5,6 +5,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-11-29
+
 ### Fixed
 
 - The RTOS timeline is quick zoomed out. Each task's runs less than a pixel
@@ -749,7 +751,8 @@ yet; the README says how to open them.
   at all for 2 s, as when flow control holds it, drops the rest and stays
   open.
 
-[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.6...HEAD
+[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.7...HEAD
+[1.7.7]: https://github.com/nimaltd/ternima/releases/tag/v1.7.7
 [1.7.6]: https://github.com/nimaltd/ternima/releases/tag/v1.7.6
 [1.7.5]: https://github.com/nimaltd/ternima/releases/tag/v1.7.5
 [1.7.4]: https://github.com/nimaltd/ternima/releases/tag/v1.7.4
