@@ -66,6 +66,53 @@ export type Pause = { at: number; length: number | null };
 export const SWITCHES_MAX = 2_000_000;
 
 /**
+ * Runs that do not overlap, in order, as a lane draws them from `from` to `to`
+ * with `gap` of time a pixel: those less than a pixel apart come as one stretch,
+ * from the first one's start to the last one's end. Where each stretch ends is
+ * found by binary search, not run by run, so a lane of a million runs costs
+ * about as much as its pixels.
+ */
+export function stretches(
+  count: number,
+  startOf: (index: number) => number,
+  endOf: (index: number) => number,
+  from: number,
+  to: number,
+  gap: number,
+  each: (start: number, end: number) => void,
+): void {
+  // The first run that ends after `from`: the runs end in order, as they start.
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (endOf(middle) <= from) low = middle + 1;
+    else high = middle;
+  }
+  let index = low;
+  while (index < count) {
+    const start = startOf(index);
+    if (start > to) break;
+    let end = endOf(index);
+    // Every run that starts within a pixel of where the stretch ends joins it: the last of them ends it.
+    while (end <= to) {
+      let after = index + 1;
+      let past = count;
+      while (after < past) {
+        const middle = (after + past) >> 1;
+        if (startOf(middle) <= end + gap) after = middle + 1;
+        else past = middle;
+      }
+      if (after - 1 <= index) break;
+      index = after - 1;
+      end = Math.max(end, endOf(index));
+    }
+    each(start, end);
+    index++;
+  }
+}
+
+/**
  * Which task ran when: switches, oldest first, each lasting until the next.
  * Its times are in ms after its origin, a whole ms since 1970: counted so,
  * they keep the nanoseconds a trace has, where ms since 1970 keep only a
@@ -103,6 +150,17 @@ export class Timeline {
   pauses: Pause[] = [];
   /** Whether what comes next is from a new connection, with a gap before it. */
   private broken = false;
+  /** How many times the oldest switches were let go: the places of the runs below count from the new first. */
+  private drops = 0;
+  /** Where each task's runs are in the switches, by task: kept up as switches come, for drawing much time at once. */
+  private places = new Map<number, number[]>();
+  /** What `places` was found in, and how far. */
+  private placed: { times: number[]; tasks: number[]; drops: number; length: number } = {
+    times: [],
+    tasks: [],
+    drops: 0,
+    length: 0,
+  };
 
   constructor(origin = Math.floor(Date.now())) {
     this.origin = origin;
@@ -178,6 +236,7 @@ export class Timeline {
       const drop = SWITCHES_MAX / 10;
       this.times.splice(0, drop);
       this.tasks.splice(0, drop);
+      this.drops++;
     }
   }
 
@@ -323,6 +382,60 @@ export class Timeline {
     this.spans(from, to, (task, start, end) => {
       if (task > HALTED) each(task, start, end);
     });
+  }
+
+  /**
+   * Where a task ran from `from` to `to`, `gap` of time a pixel, as `stretches`
+   * gives it: its runs less than a pixel apart as one. The task can be 0, for
+   * where what ran is not known, or HALTED, for where the chip was halted.
+   */
+  taskStretches(task: number, from: number, to: number, gap: number, each: (start: number, end: number) => void): void {
+    const places = this.placesOf(task);
+    if (!places) return;
+    const { times } = this;
+    const last = times.length - 1;
+    stretches(
+      places.length,
+      (index) => times[places[index]],
+      (index) => (places[index] < last ? times[places[index] + 1] : this.until),
+      from,
+      to,
+      gap,
+      each,
+    );
+  }
+
+  /** Where an exception ran from `from` to `to`, `gap` of time a pixel, as `stretches` gives it. */
+  interruptStretches(number: number, from: number, to: number, gap: number, each: (start: number, end: number) => void): void {
+    const runs = this.interrupts.get(number);
+    if (!runs) return;
+    const { starts, ends } = runs;
+    stretches(
+      starts.length,
+      (index) => starts[index],
+      (index) => ends[index],
+      from,
+      to,
+      gap,
+      each,
+    );
+  }
+
+  /** The places of a task's runs in the switches, found again when they were replaced or let go, else kept up. */
+  private placesOf(task: number): number[] | undefined {
+    const placed = this.placed;
+    if (placed.times !== this.times || placed.tasks !== this.tasks || placed.drops !== this.drops || placed.length > this.tasks.length) {
+      this.places = new Map();
+      this.placed = { times: this.times, tasks: this.tasks, drops: this.drops, length: 0 };
+    }
+    const { tasks } = this;
+    for (let index = this.placed.length; index < tasks.length; index++) {
+      const list = this.places.get(tasks[index]);
+      if (list) list.push(index);
+      else this.places.set(tasks[index], [index]);
+    }
+    this.placed.length = tasks.length;
+    return this.places.get(task);
   }
 
   /** Each time what ran is not known that overlaps from..to, as when the trace was lost: when from, and until when. */

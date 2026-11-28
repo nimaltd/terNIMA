@@ -243,9 +243,20 @@
     };
   });
 
+  /** The page's colours, read once a drawing: reading one costs, and a drawing used to read one for every run. */
+  let colors = new Map<string, string>();
+
   function color(name: string): string {
-    return getComputedStyle(area).getPropertyValue(name).trim() || "#888";
+    let found = colors.get(name);
+    if (found === undefined) {
+      found = getComputedStyle(area).getPropertyValue(name).trim() || "#888";
+      colors.set(name, found);
+    }
+    return found;
   }
+
+  /** A variable's samples in one pixel column: where, and its first, least, most and last value there. */
+  type Column = { x: number; first: number; least: number; most: number; last: number };
 
   function taskColor(timeline: Timeline, task: number, index: number): string {
     return /^idle/i.test(timeline.name(task)) ? color("--muted") : COLORS[index % COLORS.length];
@@ -321,12 +332,19 @@
     if (follow && live()) frame = requestAnimationFrame(draw);
     const { timeline, samples, series } = shown();
     const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    // A new size clears the canvas; the same size keeps its buffer, rather than make one anew each frame.
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
+      canvas.width = pixelsWide;
+      canvas.height = pixelsHigh;
+    }
     const g = canvas.getContext("2d");
     if (!g) return;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.globalAlpha = 1;
     g.clearRect(0, 0, width, height);
+    colors = new Map();
 
     const text = color("--text");
     const muted = color("--muted");
@@ -337,6 +355,8 @@
     // The samples are timed in ms since 1970, the timeline after its origin.
     const origin = timeline.origin;
     const x = (at: number) => NAMES + ((at - left) / span) * plot;
+    /** The time a pixel takes: runs closer than this draw as one, so a long time costs no more than its pixels. */
+    const gap = span / plot;
     g.font = `12px ${color("--font-mono")}`;
     g.textBaseline = "middle";
 
@@ -357,7 +377,6 @@
 
     // The tasks' lanes: where each ran.
     const order = timeline.order;
-    const lane = new Map(order.map((task, index) => [task, index]));
     const at = pointer && pointer.x > NAMES ? left + ((pointer.x - NAMES) / plot) * span : null;
     const running = at === null ? null : timeline.taskAt(at);
     order.forEach((task, index) => {
@@ -367,18 +386,15 @@
       g.fillStyle = border;
       g.fillRect(NAMES, y + LANE - 1, plot, 1);
     });
-    // Runs shorter than a pixel still show, one pixel wide, without drawing a pixel twice.
-    const drawnTo = order.map(() => -Infinity);
-    timeline.runs(left, right, (task, start, stop) => {
-      const index = lane.get(task);
-      if (index === undefined) return;
-      let from = Math.max(NAMES, x(start));
-      const to = Math.max(from + 1, Math.min(width, x(stop)));
-      if (to <= drawnTo[index]) return;
-      from = Math.max(from, drawnTo[index]);
+    // Runs shorter than a pixel still show, one pixel wide; runs less than a pixel apart draw as one.
+    order.forEach((task, index) => {
+      const y = (tops.tasks ?? 0) + index * LANE + 3;
       g.fillStyle = taskColor(timeline, task, index);
-      g.fillRect(from, (tops.tasks ?? 0) + index * LANE + 3, to - from, LANE - 7);
-      drawnTo[index] = to;
+      timeline.taskStretches(task, left, right, gap, (start, stop) => {
+        const from = Math.max(NAMES, x(start));
+        const to = Math.max(from + 1, Math.min(width, x(stop)));
+        g.fillRect(from, y, to - from, LANE - 7);
+      });
     });
 
     // The interrupts' lanes: each exception from when it was entered to when it was left.
@@ -393,34 +409,49 @@
         g.fillStyle = border;
         g.fillRect(NAMES, y + LANE - 1, plot, 1);
         g.fillStyle = color("--bad");
-        let drawn = -Infinity;
-        timeline.interruptRuns(number, left, right, (start, stop) => {
-          let from = Math.max(NAMES, x(start));
+        timeline.interruptStretches(number, left, right, gap, (start, stop) => {
+          const from = Math.max(NAMES, x(start));
           const to = Math.max(from + 1, Math.min(width, x(stop)));
-          if (to <= drawn) return;
-          from = Math.max(from, drawn);
           g.fillRect(from, y + 3, to - from, LANE - 7);
-          drawn = to;
         });
       });
     }
 
-    // The variables' lanes: each drawn between its least and most in sight.
+    // The variables' lanes: each drawn between its least and most in sight. The samples are gone through once,
+    // for every lane, and those in one pixel column come as their first, least, most and last value there.
     const top = tops.variables ?? 0;
     const now = valuesAt(samples, series, origin + timeline.clock(at ?? right));
     const first = Math.max(0, sampleAt(samples, origin + timeline.clock(left)) - 1);
     const last = Math.min(samples.length, sampleAt(samples, origin + timeline.clock(right)) + 1);
-    (tops.variables === undefined ? [] : series).forEach((name, index) => {
-      const y = top + index * VARIABLE_LANE;
-      let least = Infinity;
-      let most = -Infinity;
-      for (let at = first; at < last; at++) {
-        for (const [series, value] of samples[at].values) {
-          if (series === name) {
-            least = Math.min(least, value);
-            most = Math.max(most, value);
+    const columns: Column[][] = series.map(() => []);
+    if (tops.variables !== undefined) {
+      const laneOf = new Map(series.map((name, index) => [name, index]));
+      for (let index = first; index < last; index++) {
+        const sample = samples[index];
+        const px = Math.max(NAMES, Math.min(width, x(timeline.fold(sample.at - origin))));
+        for (const [name, value] of sample.values) {
+          const lane = laneOf.get(name);
+          if (lane === undefined) continue;
+          const list = columns[lane];
+          const column = list[list.length - 1];
+          if (column && Math.floor(column.x) === Math.floor(px)) {
+            if (value < column.least) column.least = value;
+            if (value > column.most) column.most = value;
+            column.last = value;
+          } else {
+            list.push({ x: px, first: value, least: value, most: value, last: value });
           }
         }
+      }
+    }
+    (tops.variables === undefined ? [] : series).forEach((name, index) => {
+      const y = top + index * VARIABLE_LANE;
+      const list = columns[index];
+      let least = Infinity;
+      let most = -Infinity;
+      for (const column of list) {
+        if (column.least < least) least = column.least;
+        if (column.most > most) most = column.most;
       }
       g.fillStyle = muted;
       g.fillText(fit(g, name, NAMES - 16), 8, y + 10);
@@ -434,16 +465,15 @@
       g.strokeStyle = COLORS[(index + order.length) % COLORS.length];
       g.lineWidth = 1.5;
       g.beginPath();
-      let started = false;
-      for (let at = first; at < last; at++) {
-        const sample = samples[at];
-        const pair = sample.values.find(([series]) => series === name);
-        if (!pair) continue;
-        const px = Math.max(NAMES, Math.min(width, x(timeline.fold(sample.at - origin))));
-        if (started) g.lineTo(px, yOf(pair[1]));
-        else g.moveTo(px, yOf(pair[1]));
-        started = true;
-      }
+      list.forEach((column, place) => {
+        if (place === 0) g.moveTo(column.x, yOf(column.first));
+        else g.lineTo(column.x, yOf(column.first));
+        if (column.least !== column.most) {
+          g.lineTo(column.x, yOf(column.least));
+          g.lineTo(column.x, yOf(column.most));
+        }
+        g.lineTo(column.x, yOf(column.last));
+      });
       g.stroke();
     });
 
@@ -451,13 +481,9 @@
     // the tasks' lanes, rather than left empty as if nothing ran.
     if (tops.tasks !== undefined && order.length > 0) {
       const top = tops.tasks;
-      let tintedTo = -Infinity;
-      timeline.unknowns(left, right, (start, stop) => {
-        let from = Math.max(NAMES, x(start));
+      timeline.taskStretches(0, left, right, gap, (start, stop) => {
+        const from = Math.max(NAMES, x(start));
         const to = Math.max(from + 1, Math.min(width, x(stop)));
-        if (to <= tintedTo) return;
-        from = Math.max(from, tintedTo);
-        tintedTo = to;
         g.fillStyle = color("--warn");
         g.globalAlpha = 0.13;
         g.fillRect(from, top, to - from, order.length * LANE);
@@ -469,7 +495,7 @@
     // Where the chip was halted, by Pause: a mark across every lane, with
     // how long it was. No time passed for the chip, so what ran after goes on
     // from there. A file from before keeps its halts as long as they were.
-    timeline.halts(left, right, (start, stop) => {
+    timeline.taskStretches(HALTED, left, right, gap, (start, stop) => {
       if (stop <= start) return;
       const from = Math.max(NAMES, x(start));
       const to = Math.max(from + 1, Math.min(width, x(stop)));

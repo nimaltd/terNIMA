@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { RtosSnapshot } from "./rtos.ts";
-import { exceptionName, HALTED, readTimeline, sampleAt, Timeline, timelineText } from "./timeline.ts";
+import { exceptionName, HALTED, readTimeline, sampleAt, stretches, Timeline, timelineText } from "./timeline.ts";
 
 const BUSY = 0x2000_0208;
 const IDLE = 0x2000_02d8;
@@ -330,4 +330,129 @@ test("what is not known is told apart from what ran", () => {
   timeline.unknowns(0, 2000, (start, end) => unknown.push([start, end]));
   assert.deepEqual(unknown, [[1002, 1005]]);
   assert.equal(timeline.taskAt(1003), null);
+});
+
+/** The stretches `stretches` gives for runs as [start, end] pairs. */
+function stretched(runs: [number, number][], from: number, to: number, gap: number): [number, number][] {
+  const out: [number, number][] = [];
+  stretches(
+    runs.length,
+    (index) => runs[index][0],
+    (index) => runs[index][1],
+    from,
+    to,
+    gap,
+    (start, end) => out.push([start, end]),
+  );
+  return out;
+}
+
+test("runs a pixel or more apart are drawn each as it is", () => {
+  const runs: [number, number][] = [
+    [0, 10],
+    [20, 30],
+    [40, 50],
+  ];
+  assert.deepEqual(stretched(runs, 0, 100, 1), runs);
+  // Only those in sight, with the one going on at the left edge.
+  assert.deepEqual(stretched(runs, 25, 35, 1), [[20, 30]]);
+  assert.deepEqual(stretched(runs, 31, 39, 1), []);
+});
+
+test("runs less than a pixel apart are drawn as one stretch", () => {
+  const runs: [number, number][] = [
+    [0, 1],
+    [2, 3],
+    [4, 5],
+    [20, 21],
+  ];
+  assert.deepEqual(stretched(runs, 0, 100, 2), [
+    [0, 5],
+    [20, 21],
+  ]);
+});
+
+test("a million runs zoomed out come as about a stretch a pixel, and in no time", () => {
+  // A task that runs a microsecond in every ten, for ten seconds, then rests.
+  const count = 1_000_000;
+  const runs: [number, number][] = Array.from({ length: count }, (_, index) => [index * 0.01, index * 0.01 + 0.001]);
+  let calls = 0;
+  const started = performance.now();
+  const out: [number, number][] = [];
+  stretches(
+    count,
+    (index) => (calls++, runs[index][0]),
+    (index) => (calls++, runs[index][1]),
+    0,
+    10_000,
+    10_000 / 1000,
+    (start, end) => out.push([start, end]),
+  );
+  assert.deepEqual(out, [[0, runs[count - 1][1]]]);
+  // About a binary search a pixel: a thousand pixels of twenty looks each, against a million runs.
+  assert.ok(calls < 40_000, `${calls} runs looked at`);
+  assert.ok(performance.now() - started < 50);
+});
+
+test("a task's stretches, the unknown and the halted, come from the switches", () => {
+  const timeline = new Timeline(0);
+  timeline.add({
+    switches: [
+      [0, BUSY],
+      [10, IDLE],
+      [10.2, BUSY],
+      [10.4, IDLE],
+      [50, 0],
+      [60, BUSY],
+    ],
+    until: 70,
+    samples: 6,
+  });
+  const of = (task: number, gap: number) => {
+    const out: [number, number][] = [];
+    timeline.taskStretches(task, 0, 100, gap, (start, end) => out.push([start, end]));
+    return out;
+  };
+  // Close in, every run; further out, the two close together are one.
+  assert.deepEqual(of(BUSY, 0.1), [
+    [0, 10],
+    [10.2, 10.4],
+    [60, 70],
+  ]);
+  assert.deepEqual(of(BUSY, 1), [
+    [0, 10.4],
+    [60, 70],
+  ]);
+  assert.deepEqual(of(0, 1), [[50, 60]]);
+  assert.deepEqual(of(HALTED, 1), []);
+  // More come, and are found: the places are kept up, not found anew.
+  timeline.add({ switches: [[80, IDLE], [90, BUSY]], until: 95, samples: 2 });
+  assert.deepEqual(of(BUSY, 1), [
+    [0, 10.4],
+    [60, 80],
+    [90, 95],
+  ]);
+  // Learnt anew from a file, they are found anew.
+  const back = readTimeline(timelineText("t", timeline, [], [])).timeline;
+  const again: [number, number][] = [];
+  back.taskStretches(BUSY, 0, 100, 1, (start, end) => again.push([start, end]));
+  assert.deepEqual(again, of(BUSY, 1));
+});
+
+test("an interrupt's runs close together are drawn as one", () => {
+  const timeline = new Timeline(0);
+  timeline.addInterrupts([
+    { at: 1, number: 66, event: "entered" },
+    { at: 1.1, number: 66, event: "exited" },
+    { at: 1.3, number: 66, event: "entered" },
+    { at: 1.4, number: 66, event: "exited" },
+    { at: 9, number: 66, event: "entered" },
+    { at: 9.5, number: 66, event: "exited" },
+  ]);
+  const out: [number, number][] = [];
+  timeline.interruptStretches(66, 0, 10, 1, (start, end) => out.push([start, end]));
+  assert.deepEqual(out, [
+    [1, 1.4],
+    [9, 9.5],
+  ]);
 });

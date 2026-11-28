@@ -5,6 +5,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- The RTOS timeline is quick zoomed out. Each task's runs less than a pixel
+  apart are drawn as one stretch, found by binary search, so a long time
+  costs about as much as the pixels across: a million switches in sight draw
+  in about 8 ms, where each drawing took over a second. The page's
+  colours are read once a drawing, and a variable with more samples than
+  pixels draws its least and most in each pixel.
+
 ## [1.7.6] - 2026-11-25
 
 ### Fixed
