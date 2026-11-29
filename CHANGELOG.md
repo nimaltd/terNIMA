@@ -5,6 +5,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-11-29
+
 ### Fixed
 
 - The RTOS timeline is lighter while it follows what is recorded: a frame that would
@@ -758,7 +760,8 @@ yet; the README says how to open them.
   at all for 2 s, as when flow control holds it, drops the rest and stays
   open.
 
-[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.7...HEAD
+[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.8...HEAD
+[1.7.8]: https://github.com/nimaltd/ternima/releases/tag/v1.7.8
 [1.7.7]: https://github.com/nimaltd/ternima/releases/tag/v1.7.7
 [1.7.6]: https://github.com/nimaltd/ternima/releases/tag/v1.7.6
 [1.7.5]: https://github.com/nimaltd/ternima/releases/tag/v1.7.5
