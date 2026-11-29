@@ -5,6 +5,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- The RTOS timeline is lighter while it follows what is recorded: a frame that would
+  move it less than half a pixel, with nothing new to show, is not drawn, as when a
+  long time is shown. Each stretch of a task's runs is found by galloping from where
+  it is, so a drawing costs about a third less.
+
 ## [1.7.7] - 2026-11-29
 
 ### Fixed

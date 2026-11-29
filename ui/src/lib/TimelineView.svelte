@@ -221,8 +221,13 @@
 
   // Draws again when there is more, or the view of it changed.
   let frame = 0;
+  /** Something besides the clock changed since the last drawing: it must be drawn again. */
+  let dirty = true;
+  /** Where the right edge was, the last time it was drawn. */
+  let drawnRight = Number.NaN;
   $effect(() => {
     void [tab.timelineVersion, tab.watchVersion, opened, follow, span, end, pointer, width, height, theme];
+    dirty = true;
     if (!frame) frame = requestAnimationFrame(draw);
   });
 
@@ -328,8 +333,15 @@
   function draw() {
     frame = 0;
     if (!canvas || width <= NAMES) return;
-    // Following samples as they come, it is drawn again at every frame.
-    if (follow && live()) frame = requestAnimationFrame(draw);
+    // Following samples as they come, it is drawn again at every frame: unless nothing but the clock moved, and
+    // it moved less than half a pixel, as when much time is shown. Such a frame would draw the same again.
+    if (follow && live()) {
+      frame = requestAnimationFrame(draw);
+      const moved = (Math.abs(rightEdge() - drawnRight) / span) * (width - NAMES);
+      if (!dirty && moved < 0.5) return;
+    }
+    dirty = false;
+    drawnRight = rightEdge();
     const { timeline, samples, series } = shown();
     const ratio = window.devicePixelRatio || 1;
     // A new size clears the canvas; the same size keeps its buffer, rather than make one anew each frame.

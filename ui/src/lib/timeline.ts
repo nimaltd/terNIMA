@@ -94,13 +94,18 @@ export function stretches(
     const start = startOf(index);
     if (start > to) break;
     let end = endOf(index);
-    // Every run that starts within a pixel of where the stretch ends joins it: the last of them ends it.
+    // Every run that starts within a pixel of where the stretch ends joins it: the last of them ends it. It
+    // is found by galloping from here, steps doubling until one is past, then halving back: what it costs
+    // goes with how many runs a pixel holds, not with how many there are.
     while (end <= to) {
-      let after = index + 1;
-      let past = count;
+      const reach = end + gap;
+      let step = 1;
+      while (index + step < count && startOf(index + step) <= reach) step *= 2;
+      let after = index + (step >> 1) + 1;
+      let past = Math.min(count, index + step);
       while (after < past) {
         const middle = (after + past) >> 1;
-        if (startOf(middle) <= end + gap) after = middle + 1;
+        if (startOf(middle) <= reach) after = middle + 1;
         else past = middle;
       }
       if (after - 1 <= index) break;
