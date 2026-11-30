@@ -21,7 +21,7 @@ A change from anyone else comes as a pull request, and is reviewed before it is 
 ## Privacy policy
 
 terNIMA sends nothing about you, or about what you do with it, to anyone. It connects to the
-serial ports, debug probes and TCP hosts you open, and nothing else.
+serial ports, debug probes, and TCP and SSH hosts you open, and nothing else.
 
 The one exception: when it starts, it asks GitHub's API whether a newer terNIMA is out
 (`https://api.github.com/repos/nimaltd/terNIMA/releases/latest`). The request carries
