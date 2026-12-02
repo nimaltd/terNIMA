@@ -5,6 +5,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.7.9] - 2026-12-02
+
 ### Added
 
 - Copying from the Log view with the mouse, as from the terminal: drag over text in a
@@ -771,7 +773,8 @@ yet; the README says how to open them.
   at all for 2 s, as when flow control holds it, drops the rest and stays
   open.
 
-[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.8...HEAD
+[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.9...HEAD
+[1.7.9]: https://github.com/nimaltd/ternima/releases/tag/v1.7.9
 [1.7.8]: https://github.com/nimaltd/ternima/releases/tag/v1.7.8
 [1.7.7]: https://github.com/nimaltd/ternima/releases/tag/v1.7.7
 [1.7.6]: https://github.com/nimaltd/ternima/releases/tag/v1.7.6
