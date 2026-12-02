@@ -5,6 +5,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Copying from the Log view with the mouse, as from the terminal: drag over text in a
+  line, or over several lines to take them whole, and it is copied, as Settings says;
+  Ctrl+C and a right-click copy what is selected, and Ctrl+A selects every line shown.
+  The list stays where it is while text is selected: Latest goes back to the newest line.
+
 ## [1.7.8] - 2026-11-29
 
 ### Fixed

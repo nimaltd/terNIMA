@@ -3,6 +3,7 @@
   import { writeText } from "@tauri-apps/plugin-clipboard-manager";
   import { settings, type Highlight, type HighlightColor } from "./settings.svelte";
   import type { Level } from "./serial";
+  import { isMac } from "./shortcuts";
   import { changed, type StoredLine, type Tab } from "./tabs.svelte";
   import { clearActiveTerminal, setActiveTerminal, type TerminalActions } from "./terminal-actions";
 
@@ -61,6 +62,13 @@
   /** The selected lines, by number: from `anchor` to `focus`. */
   let anchor: number | null = $state(null);
   let focus: number | null = $state(null);
+  /**
+   * The mouse's button is down over the lines: the number of the line it went
+   * down on, and where the pointer is, in CSS pixels from the window's top.
+   */
+  let press: { n: number; y: number } | null = null;
+  /** Whether that press took whole lines, by dragging to another one or with Shift, rather than text in its own. */
+  let tookLines = $state(false);
 
   /**
    * Where the lines shown are in `tab.textLines`. A plain array, as there can be
@@ -137,7 +145,10 @@
     count = positions.length;
     shownVersion++;
     if (follow) {
-      requestAnimationFrame(() => list && (list.scrollTop = list.scrollHeight));
+      requestAnimationFrame(() => {
+        // Not while the mouse selects, so the lines stay under the pointer, nor once it has.
+        if (list && follow && !press) toEnd();
+      });
     }
   }
 
@@ -168,7 +179,7 @@
         follow = false;
       } else if (!follow) {
         follow = true;
-        list.scrollTop = list.scrollHeight;
+        toEnd();
       }
     });
   });
@@ -193,7 +204,15 @@
     return [...tab.moduleCounts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   });
 
+  /** Shows the newest lines. */
+  function toEnd() {
+    list.scrollTop = list.scrollHeight;
+    scrollTop = list.scrollTop;
+  }
+
   function onscroll() {
+    // The event of `toEnd` comes a frame later, when a selection may already keep the list where it is.
+    if (list.scrollTop === scrollTop) return;
     scrollTop = list.scrollTop;
     follow = !tab.scrollLock && list.scrollTop + list.clientHeight >= list.scrollHeight - ROW;
   }
@@ -355,6 +374,7 @@
   /** Selects the shown line at `index`, and scrolls it into view. */
   function selectIndex(index: number, extend = false) {
     if (count === 0) return;
+    unselectText();
     const clamped = Math.max(0, Math.min(count - 1, index));
     select(tab.textLines[positions[clamped]].n, extend);
     const top = clamped * ROW;
@@ -374,6 +394,100 @@
     return out;
   }
 
+  /** The text selected with the mouse within a line, or "". */
+  function selectedText(): string {
+    const selection = getSelection();
+    if (!selection || !list?.contains(selection.anchorNode) || !list.contains(selection.focusNode)) return "";
+    // The columns come one under another; on the clipboard they are one line.
+    return selection.toString().replace(/[\r\n]+$/, "").replace(/\s*[\r\n]+\s*/g, " ");
+  }
+
+  function unselectText() {
+    if (selectedText()) getSelection()?.removeAllRanges();
+  }
+
+  /** The number of the shown line under `y`, in CSS pixels from the window's top, or of the nearest one in sight. */
+  function lineAt(y: number): number {
+    const top = list.getBoundingClientRect().top;
+    const inside = Math.max(0, Math.min(list.clientHeight - 1, y - top));
+    const index = Math.max(0, Math.min(count - 1, Math.floor((inside + list.scrollTop) / ROW)));
+    return tab.textLines[positions[index]].n;
+  }
+
+  function onRowDown(event: MouseEvent, n: number) {
+    if (event.button !== 0) {
+      // A right-click copies what is selected, so it leaves it as it is.
+      event.preventDefault();
+      list.focus({ preventScroll: true });
+      return;
+    }
+    // A press on selected text would drag that text.
+    if (event.detail === 1) getSelection()?.removeAllRanges();
+    if (event.shiftKey) {
+      // Shift takes lines, as with the keys, and not the text up to here.
+      event.preventDefault();
+      list.focus({ preventScroll: true });
+    }
+    select(n, event.shiftKey);
+    press = { n, y: event.clientY };
+    tookLines = event.shiftKey;
+    requestAnimationFrame(scrollToPointer);
+  }
+
+  /** Dragged to another line, the mouse selects whole lines. */
+  function onWindowMouseMove(event: MouseEvent) {
+    if (!press || count === 0) return;
+    if ((event.buttons & 1) === 0) {
+      // The button came up where the window did not hear of it.
+      onWindowMouseUp();
+      return;
+    }
+    press.y = event.clientY;
+    if (tookLines || lineAt(press.y) !== press.n) takeLines(press.y);
+  }
+
+  function takeLines(y: number) {
+    tookLines = true;
+    getSelection()?.removeAllRanges();
+    select(lineAt(y), true);
+  }
+
+  /** While the button is down, scrolls towards a pointer above or below the list. */
+  function scrollToPointer() {
+    if (!press || count === 0) return;
+    const top = list.getBoundingClientRect().top;
+    const bottom = top + list.clientHeight;
+    const past = press.y < top ? press.y - top : press.y > bottom ? press.y - bottom : 0;
+    if (past !== 0) {
+      const before = list.scrollTop;
+      list.scrollTop += past / 3;
+      if (list.scrollTop !== before) takeLines(press.y);
+    }
+    requestAnimationFrame(scrollToPointer);
+  }
+
+  function onWindowMouseUp() {
+    if (!press) return;
+    const selected = tookLines || selectedText() !== "";
+    press = null;
+    tookLines = false;
+    // The press gave its row the keyboard, and a row goes when it scrolls away: the list keeps it instead. Not during
+    // the press, as that would stop the selection.
+    list.focus({ preventScroll: true });
+    if (selected) {
+      // What is selected stays in sight while lines come below; Latest goes back to them.
+      follow = false;
+      if (settings.mouse.select_copies) void actions.copy();
+    } else if (follow) {
+      toEnd();
+    }
+  }
+
+  /** A right-click copies what is selected, as in the terminal; there is nothing to paste into here. */
+  function onContextMenu() {
+    if (settings.mouse.right_click_pastes) void actions.copy();
+  }
+
   /** Goes to the next (1) or previous (-1) shown line that `wanted` takes, from the selection. */
   function goTo(step: number, wanted: (line: StoredLine) => boolean) {
     const from = indexOf(focus);
@@ -387,6 +501,19 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    // Ctrl+C and Ctrl+A, as everywhere; on macOS, the Edit menu has Cmd+C and Cmd+A.
+    if (!isMac && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
+      if (event.code === "KeyC") {
+        event.preventDefault();
+        void actions.copy();
+        return;
+      }
+      if (event.code === "KeyA") {
+        event.preventDefault();
+        actions.selectAll();
+        return;
+      }
+    }
     const page = Math.max(1, Math.floor(list.clientHeight / ROW) - 1);
     const from = indexOf(focus);
     const moves: Record<string, number> = {
@@ -407,14 +534,17 @@
   const actions: TerminalActions = {
     hasSelection: () => anchor !== null,
     copy: async () => {
-      const text = selectedLines()
-        .map((line) => line.text)
-        .join("\n");
+      const text =
+        selectedText() ||
+        selectedLines()
+          .map((line) => line.text)
+          .join("\n");
       if (text) await writeText(text);
     },
     paste: async () => {},
     selectAll: () => {
       if (count > 0) {
+        unselectText();
         anchor = tab.textLines[positions[0]].n;
         focus = tab.textLines[positions[count - 1]].n;
       }
@@ -480,7 +610,7 @@
   }
 </script>
 
-<svelte:window onmousedown={onWindowMouseDown} />
+<svelte:window onmousedown={onWindowMouseDown} onmousemove={onWindowMouseMove} onmouseup={onWindowMouseUp} />
 
 <div
   class="linesview"
@@ -602,7 +732,7 @@
       onclick={() => {
         tab.setScrollLock(false);
         follow = true;
-        list.scrollTop = list.scrollHeight;
+        toEnd();
         list.focus();
       }}
     >
@@ -611,7 +741,17 @@
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-  <div class="list" tabindex="0" role="grid" aria-rowcount={count} bind:this={list} {onscroll} {onkeydown}>
+  <div
+    class="list"
+    class:lines={tookLines}
+    tabindex="0"
+    role="grid"
+    aria-rowcount={count}
+    bind:this={list}
+    {onscroll}
+    {onkeydown}
+    oncontextmenu={onContextMenu}
+  >
     <div class="space" style:height={`${count * ROW}px`}>
       {#each rows as { index, line } (line.n)}
         {@const color = ruleColor(line)}
@@ -625,7 +765,7 @@
           role="row"
           tabindex="-1"
           style:top={`${index * ROW}px`}
-          onmousedown={(event) => select(line.n, event.shiftKey)}
+          onmousedown={(event) => onRowDown(event, line.n)}
         >
           <button
             class="star"
@@ -960,6 +1100,18 @@
 
   .list .row:hover {
     background: var(--hover);
+  }
+
+  /* Text is selected within a line; from one line to another, the lines are. */
+  .list .row {
+    cursor: text;
+    user-select: text;
+  }
+
+  .list.lines .row,
+  .list .star {
+    cursor: default;
+    user-select: none;
   }
 
   .row.selected {

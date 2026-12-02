@@ -54,7 +54,7 @@ How to use every part of terNIMA, step by step and with pictures, is in the **[h
 - SSH sessions in a real terminal, for a shell on a Linux board or a server, with `vim` and `htop`: log in with a key file, the SSH agent or a password that is never saved, with the server's key checked against `known_hosts`
 - A send box with history, macros on Alt+1 to Alt+9 and sequences of them, hex sending, and sending a file
 - A full VT100 / xterm terminal with 256 and 24-bit color, so the Zephyr shell works as it should
-- Copy by selecting and paste with a right-click, as in PuTTY; Ctrl+C copies while text is selected
+- Copy by selecting, in the terminal, the hex view and the log, and paste with a right-click, as in PuTTY; Ctrl+C copies while text is selected
 - Scroll lock keeps the screen where it is while you read, as lines keep coming below
 - Zephyr logs you can filter by level and module
 - Log, hex and plot views of the same data, side by side if you like
