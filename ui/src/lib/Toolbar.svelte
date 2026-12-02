@@ -18,12 +18,12 @@
 
   const VIEWS: { view: View; label: string; title: string }[] = [
     { view: "terminal", label: "Terminal", title: "The terminal, with colors, as the device draws it" },
-    { view: "hex", label: "Hex", title: "Every byte sent and received in hex (Ctrl+Shift+H)" },
     {
       view: "lines",
       label: "Log",
       title: "Every line in a list: Zephyr's logs by level and module, search, highlight, bookmark (Ctrl+Shift+J)",
     },
+    { view: "hex", label: "Hex", title: "Every byte sent and received in hex (Ctrl+Shift+H)" },
     {
       view: "plot",
       label: "Plot",

@@ -12,6 +12,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   Ctrl+C and a right-click copy what is selected, and Ctrl+A selects every line shown.
   The list stays where it is while text is selected: Latest goes back to the newest line.
 
+### Changed
+
+- Log comes before Hex in the toolbar and in the View menu.
+
 ## [1.7.8] - 2026-11-29
 
 ### Fixed

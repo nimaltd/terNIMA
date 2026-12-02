@@ -259,16 +259,6 @@ export function buildMenus(app: AppActions): Menu[] {
           run: () => activeTab()?.setView("terminal"),
         },
         {
-          label: "Hex",
-          shortcut: keys("Ctrl+Shift+H", "Cmd+Shift+H"),
-          enabled: hasTerminalViews,
-          checked: () => activeTab()?.view === "hex",
-          run: () => {
-            const tab = activeTab();
-            tab?.setView(tab.view === "hex" ? "terminal" : "hex");
-          },
-        },
-        {
           label: "Log",
           shortcut: keys("Ctrl+Shift+J", "Cmd+Shift+J"),
           enabled: hasTerminalViews,
@@ -276,6 +266,16 @@ export function buildMenus(app: AppActions): Menu[] {
           run: () => {
             const tab = activeTab();
             tab?.setView(tab.view === "lines" ? "terminal" : "lines");
+          },
+        },
+        {
+          label: "Hex",
+          shortcut: keys("Ctrl+Shift+H", "Cmd+Shift+H"),
+          enabled: hasTerminalViews,
+          checked: () => activeTab()?.view === "hex",
+          run: () => {
+            const tab = activeTab();
+            tab?.setView(tab.view === "hex" ? "terminal" : "hex");
           },
         },
         {
