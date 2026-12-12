@@ -5,6 +5,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-12
+
 ### Added
 
 - ThreadX's threads in the Live view, beside Zephyr's and FreeRTOS's (Eclipse ThreadX,
@@ -785,7 +787,8 @@ yet; the README says how to open them.
   at all for 2 s, as when flow control holds it, drops the rest and stays
   open.
 
-[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.7.9...HEAD
+[Unreleased]: https://github.com/nimaltd/ternima/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/nimaltd/ternima/releases/tag/v1.8.0
 [1.7.9]: https://github.com/nimaltd/ternima/releases/tag/v1.7.9
 [1.7.8]: https://github.com/nimaltd/ternima/releases/tag/v1.7.8
 [1.7.7]: https://github.com/nimaltd/ternima/releases/tag/v1.7.7
