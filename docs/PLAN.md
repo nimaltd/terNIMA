@@ -610,7 +610,9 @@ Done when you can find one module's errors in a busy Zephyr log in seconds.
   (its ready, delayed, suspended and deleted lists), with state, priority, stack use from the
   kernel's fill, and CPU share from the run-time counters. Struct layouts from DWARF, so any
   config of the kernel reads. Read on a NUCLEO-H503RB running Zephyr 4.3; FreeRTOS only
-  through tests so far
+  through tests so far. ThreadX's threads too (its ring of created threads, with an Idle
+  row for the time it runs none), read on the NUCLEO-H503RB running ThreadX 6.5.2,
+  sampled and traced over SWO
 - [x] Timeline at the top of the Live view: which task ran when, from the running task's
   pointer sampled as fast as the probe answers (about 2,700 a second with an ST-Link V3),
   and the watched variables over the same time; saved to and opened from a JSON file

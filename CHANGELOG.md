@@ -5,6 +5,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- ThreadX's threads in the Live view, beside Zephyr's and FreeRTOS's (Eclipse ThreadX,
+  once Azure RTOS): each with what it is doing, its priority, its stack now and at its
+  high-water mark from the kernel's 0xEF fill, and its share of the CPU with
+  `TX_EXECUTION_PROFILE_ENABLE` and the execution profile kit. They are read from the
+  kernel's ring of created threads, laid out as the ELF file's debug information says.
+  ThreadX runs no thread when none is ready: an Idle row stands for that time, in the
+  table, in the CPU's load and in the timeline, sampled or traced over SWO. To trace
+  over SWO, build ThreadX with `TX_ENABLE_WFI`: without it, its idle loop writes the
+  running thread's pointer without pause, more than SWO carries.
+
 ## [1.7.9] - 2026-12-02
 
 ### Added

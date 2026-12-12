@@ -1,13 +1,13 @@
-// An RTOS's tasks as the Live view shows them: Zephyr's threads and
-// FreeRTOS's tasks, read from the chip as it runs.
+// An RTOS's tasks as the Live view shows them: Zephyr's threads, FreeRTOS's
+// tasks and ThreadX's threads, read from the chip as it runs.
 
-export type Kernel = "zephyr" | "freertos";
+export type Kernel = "zephyr" | "freertos" | "threadx";
 export type TaskState = "running" | "ready" | "blocked" | "sleeping" | "suspended" | "dead";
 
 export type RtosTask = {
   name: string;
   state: TaskState;
-  /** As the kernel numbers it: in Zephyr lower is more urgent, in FreeRTOS higher. */
+  /** As the kernel numbers it: in Zephyr and ThreadX lower is more urgent, in FreeRTOS higher. */
   priority: number;
   /** Its stack's size in bytes, where the kernel keeps it. */
   stack_size: number | null;
@@ -35,7 +35,14 @@ export type RtosFound = { kernel: Kernel; missing: string[] };
 /** How often the tasks are read, in ms. */
 export const TASKS_EVERY_MS = 1000;
 
-export const KERNEL_NAMES: Record<Kernel, string> = { zephyr: "Zephyr", freertos: "FreeRTOS" };
+export const KERNEL_NAMES: Record<Kernel, string> = { zephyr: "Zephyr", freertos: "FreeRTOS", threadx: "ThreadX" };
+
+/** How the kernel numbers its priorities, for the column's title. */
+export const PRIORITY_TITLES: Record<Kernel, string> = {
+  zephyr: "Lower is more urgent; below 0 is cooperative",
+  freertos: "Higher is more urgent",
+  threadx: "Lower is more urgent; 0 is the most",
+};
 
 /** What a task is doing, in words, and what it means. */
 export const STATES: Record<TaskState, { text: string; title: string }> = {
@@ -73,9 +80,12 @@ export function stackMost(task: RtosTask): number | null {
 export function stackFillNote(kernel: Kernel, tasks: RtosTask[]): string | null {
   const sized = tasks.filter((task) => task.stack_size !== null);
   if (sized.length === 0 || sized.some((task) => task.stack_free !== null)) return null;
-  return kernel === "zephyr"
-    ? "CONFIG_INIT_STACKS=y, for the most each stack has used"
-    : "INCLUDE_uxTaskGetStackHighWaterMark 1, for the most each stack has used";
+  const fill = {
+    zephyr: "CONFIG_INIT_STACKS=y",
+    freertos: "INCLUDE_uxTaskGetStackHighWaterMark 1",
+    threadx: "No TX_DISABLE_STACK_FILLING",
+  }[kernel];
+  return `${fill}, for the most each stack has used`;
 }
 
 /** Whether a task is the kernel's idle one: its share of the CPU is the time left free. */

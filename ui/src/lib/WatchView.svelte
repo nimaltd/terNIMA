@@ -8,6 +8,7 @@
   import { valueText } from "./watch";
   import {
     KERNEL_NAMES,
+    PRIORITY_TITLES,
     STATES,
     bytes,
     cpuLoad,
@@ -245,7 +246,7 @@
   }
 
   /** The kernel's word for its tasks. */
-  const taskWord = $derived(tab.rtos?.kernel === "zephyr" ? "threads" : "tasks");
+  const taskWord = $derived(tab.rtos?.kernel === "freertos" ? "tasks" : "threads");
 
   /** The table as text, one variable a line, for copying and saving. */
   function text(): string {
@@ -483,7 +484,7 @@
               <tr>
                 <th>Name</th>
                 <th>State</th>
-                <th title={tab.rtos.kernel === "zephyr" ? "Lower is more urgent; below 0 is cooperative" : "Higher is more urgent"}>Priority</th>
+                <th title={PRIORITY_TITLES[tab.rtos.kernel]}>Priority</th>
                 <th title="How full it is now, as it last left the CPU, and the line at the most it has ever been, its high-water mark, where the kernel fills the stacks">Stack</th>
                 <th title="Its share of the CPU each second over the last minute, the share now, and the most it has had since connected or Reset min/max">CPU, the last minute</th>
               </tr>
@@ -587,7 +588,7 @@
         {#if !tab.elf}
           <p>
             Choose the firmware's ELF file, built with debug information (-g), to watch its variables, and the tasks
-            of its RTOS: Zephyr or FreeRTOS.
+            of its RTOS: Zephyr, FreeRTOS or ThreadX.
           </p>
           <button class="btn" onclick={chooseElf}>Choose the ELF file...</button>
         {:else if reading}

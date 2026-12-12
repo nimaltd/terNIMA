@@ -1,10 +1,11 @@
 //! The tasks of a firmware's RTOS, read from the chip as it runs: Zephyr's
-//! threads and FreeRTOS's tasks. They are found through the kernel's own
-//! lists, with its structs laid out as the ELF file's debug information
-//! says. Only reading: the firmware is not stopped.
+//! threads, FreeRTOS's tasks and ThreadX's threads. They are found through
+//! the kernel's own lists, with its structs laid out as the ELF file's debug
+//! information says. Only reading: the firmware is not stopped.
 
 mod debug;
 mod freertos;
+mod threadx;
 mod zephyr;
 
 use std::collections::HashMap;
@@ -30,6 +31,7 @@ pub enum Kernel {
     Zephyr,
     #[serde(rename = "freertos")]
     FreeRtos,
+    ThreadX,
 }
 
 /// What a task is doing.
@@ -56,7 +58,8 @@ pub struct Task {
     pub name: String,
     pub state: State,
     /// As the kernel numbers it: in Zephyr lower is more urgent and negative
-    /// is cooperative, in FreeRTOS higher is more urgent.
+    /// is cooperative, in FreeRTOS higher is more urgent, in ThreadX 0 is the
+    /// most urgent.
     pub priority: i64,
     /// Its stack's size in bytes, where the kernel keeps it.
     pub stack_size: Option<u64>,
@@ -106,6 +109,7 @@ impl Snapshot {
 pub enum Layout {
     Zephyr(zephyr::Layout),
     FreeRtos(freertos::Layout),
+    ThreadX(threadx::Layout),
 }
 
 /// An RTOS found in a firmware.
@@ -123,16 +127,20 @@ impl Layout {
         let structs: Vec<&str> = zephyr::STRUCTS
             .iter()
             .chain(freertos::STRUCTS.iter())
+            .chain(threadx::STRUCTS.iter())
             .copied()
             .collect();
         let debug = debug::read(elf, &structs, &zephyr::INSTANCES)?;
-        Ok(zephyr::layout(&debug).or_else(|| freertos::layout(&debug)))
+        Ok(zephyr::layout(&debug)
+            .or_else(|| freertos::layout(&debug))
+            .or_else(|| threadx::layout(&debug)))
     }
 
     pub fn kernel(&self) -> Kernel {
         match self {
             Layout::Zephyr(_) => Kernel::Zephyr,
             Layout::FreeRtos(_) => Kernel::FreeRtos,
+            Layout::ThreadX(_) => Kernel::ThreadX,
         }
     }
 
@@ -141,6 +149,7 @@ impl Layout {
         match self {
             Layout::Zephyr(layout) => zephyr::read(layout, memory),
             Layout::FreeRtos(layout) => freertos::read(layout, memory),
+            Layout::ThreadX(layout) => threadx::read(layout, memory),
         }
     }
 
@@ -150,6 +159,17 @@ impl Layout {
         match self {
             Layout::Zephyr(layout) => zephyr::running_at(layout),
             Layout::FreeRtos(layout) => freertos::running_at(layout),
+            Layout::ThreadX(layout) => threadx::running_at(layout),
+        }
+    }
+
+    /// The task a running task's address of 0 stands for: ThreadX's Idle,
+    /// as it runs no thread when none is ready; for the others, 0, a time
+    /// when what ran is not known.
+    pub fn idle(&self) -> u64 {
+        match self {
+            Layout::ThreadX(_) => IDLE,
+            _ => 0,
         }
     }
 }
@@ -157,6 +177,9 @@ impl Layout {
 /// In a timeline's switches, where the chip was halted from, by the Live
 /// view's Pause: no task ran until the next switch. No control block is at 1.
 pub const HALTED: u64 = 1;
+/// Where ThreadX's Idle task is said to be, for the time it runs no thread:
+/// no control block is at 2 either.
+pub const IDLE: u64 = 2;
 
 /// What sampling saw since it last told: the task switches a timeline draws.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -195,6 +218,8 @@ const SAMPLE_REST: Duration = Duration::from_millis(20);
 pub struct Sampler {
     /// Where the running task's address is, and its size; `None` while not sampling.
     at: Option<(u64, u64)>,
+    /// The task an address of 0 stands for.
+    idle: u64,
     /// The task seen last, and when.
     last: Option<(u64, f64)>,
     seen: Running,
@@ -210,6 +235,7 @@ impl Default for Sampler {
     fn default() -> Self {
         Self {
             at: None,
+            idle: 0,
             last: None,
             seen: Running::default(),
             told: Instant::now(),
@@ -224,9 +250,11 @@ impl Sampler {
     /// Samples this kernel's running task from now on: `None` stops it.
     pub fn set(&mut self, layout: Option<&Layout>) {
         let at = layout.map(Layout::running_at);
-        if at != self.at {
+        let idle = layout.map_or(0, Layout::idle);
+        if at != self.at || idle != self.idle {
             *self = Self {
                 at,
+                idle,
                 halted: self.halted,
                 ..Self::default()
             };
@@ -312,7 +340,10 @@ impl Sampler {
         let mut bytes = [0; 8];
         let read_right = read(address, &mut bytes[..size.clamp(1, 8) as usize]);
         let task = if read_right {
-            u64::from_le_bytes(bytes)
+            match u64::from_le_bytes(bytes) {
+                0 => self.idle,
+                task => task,
+            }
         } else {
             self.rest_until = Some(Instant::now() + SAMPLE_REST);
             0
@@ -697,6 +728,20 @@ mod tests {
             true
         });
         assert!(!asked);
+    }
+
+    #[test]
+    fn a_running_task_of_0_is_the_idle_one_where_the_kernel_has_it() {
+        let mut sampler = Sampler {
+            at: Some((0x2000_0460, 4)),
+            idle: IDLE,
+            ..Sampler::default()
+        };
+        sampler.sample_between(&mut |_, block: &mut [u8]| {
+            block.fill(0);
+            true
+        });
+        assert_eq!(sampler.seen.switches[0].1, IDLE);
     }
 
     #[test]

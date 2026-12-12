@@ -879,7 +879,7 @@
     <p class="note">
       {tab.rtos
         ? "Which task runs shows here once sampled."
-        : "Add variables below, or choose an ELF file with Zephyr or FreeRTOS, to see them over time."}
+        : "Add variables below, or choose an ELF file with Zephyr, FreeRTOS or ThreadX, to see them over time."}
     </p>
   {/if}
 </section>

@@ -51,6 +51,7 @@ test("a stack is as full as it is now, and its high-water mark as its peak", () 
 test("where no stack holds the kernel's fill, the note says what fills them", () => {
   assert.equal(stackFillNote("zephyr", [task(1024, 300, null), task(512, 100, null)]), "CONFIG_INIT_STACKS=y, for the most each stack has used");
   assert.match(stackFillNote("freertos", [task(1024, 300, null)]) ?? "", /^INCLUDE_uxTaskGetStackHighWaterMark 1/);
+  assert.match(stackFillNote("threadx", [task(1024, 300, null)]) ?? "", /^No TX_DISABLE_STACK_FILLING/);
   // One that holds it: they are filled, and that one went deep.
   assert.equal(stackFillNote("zephyr", [task(1024, 300, null), task(512, 100, 200)]), null);
   // No sizes: nothing to fill.

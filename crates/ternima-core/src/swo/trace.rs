@@ -14,7 +14,7 @@ use probe_rs::{Core, CoreType, MemoryInterface};
 use serde::Serialize;
 
 use super::itm::{ExceptionEvent, ItmPacket};
-use crate::rtos::{HALTED, Running};
+use crate::rtos::{HALTED, IDLE, Running};
 
 const DWT_CTRL: u64 = 0xE000_1000;
 /// Exception trace, in DWT_CTRL.
@@ -281,6 +281,15 @@ impl Tracer {
         self.feed_at(packet, now_ms() - self.base);
     }
 
+    /// The task a value written to the running task's pointer is: 0 is
+    /// ThreadX's Idle, where its read of the tasks has one.
+    fn task_of(&self, value: u32) -> u64 {
+        match u64::from(value) {
+            0 if self.known.contains(&IDLE) => IDLE,
+            task => task,
+        }
+    }
+
     /// As `feed`, read when the computer's clock said `clock`, in ms after `base`.
     fn feed_at(&mut self, packet: &ItmPacket, clock: f64) {
         match *packet {
@@ -290,15 +299,16 @@ impl Tracer {
                 write: true,
                 value,
             } if self.switches && self.halted.is_some() => {
-                if self.known.contains(&u64::from(value)) {
-                    self.halted = Some(Some(u64::from(value)));
+                let task = self.task_of(value);
+                if self.known.contains(&task) {
+                    self.halted = Some(Some(task));
                 }
             }
             ItmPacket::Value {
                 comparator: 0,
                 write: true,
                 value,
-            } if self.switches => self.waiting.push(Waiting::Switch(u64::from(value))),
+            } if self.switches => self.waiting.push(Waiting::Switch(self.task_of(value))),
             ItmPacket::Exception { .. } if self.halted.is_some() => {}
             ItmPacket::Exception { number, event } => {
                 self.waiting.push(Waiting::Exception(number, event));
@@ -991,6 +1001,28 @@ mod tests {
         // The chip's time goes on from the computer's, whatever the timestamp counted.
         switch_at(&mut tracer, B, 5, 2012.0);
         assert_eq!(tracer.running.switches[1], (2012.0, b));
+    }
+
+    #[test]
+    fn a_running_task_of_0_is_threadxs_idle() {
+        let mut tracer = Tracer::new(1_000_000);
+        tracer.trace_switches(true);
+        tracer.know([0x2000_0168, IDLE]);
+        for task in [0x2000_0168, 0, 0x2000_0168] {
+            tracer.feed(&ItmPacket::Value {
+                comparator: 0,
+                write: true,
+                value: task,
+            });
+            tracer.feed(&ItmPacket::Time(10));
+        }
+        let tasks: Vec<u64> = tracer
+            .running
+            .switches
+            .iter()
+            .map(|&(_, task)| task)
+            .collect();
+        assert_eq!(tasks, [0x2000_0168, IDLE, 0x2000_0168]);
     }
 
     #[test]
